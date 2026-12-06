@@ -25,5 +25,22 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx tsx scripts/bangun_cuaca.ts --keluar keluar/cuaca.json
-      - run: bash scripts/simpan_cabang_data.sh keluar/cuaca.json
+      - name: Bangun snapshot
+        id: bangun
+        # Open-Meteo kadang tidak bisa dijangkau dari runner GitHub. Selama snapshot di cabang `data`
+        # umurnya belum sehari, cukup lewati putaran ini (snapshot lama tetap dipakai browser).
+        run: |
+          if npx tsx scripts/bangun_cuaca.ts --keluar keluar/cuaca.json; then
+            echo "baru=1" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git fetch -q --depth 1 origin data
+          umur_jam=$(( ( $(date +%s) - $(git log -1 --format=%ct FETCH_HEAD) ) / 3600 ))
+          if [ "$umur_jam" -lt 24 ]; then
+            echo "::warning::Open-Meteo gagal, snapshot lama (${umur_jam} jam) tetap dipakai."
+          else
+            echo "::error::Open-Meteo gagal dan snapshot di cabang data sudah ${umur_jam} jam."
+            exit 1
+          fi
+      - if: steps.bangun.outputs.baru == '1'
+        run: bash scripts/simpan_cabang_data.sh keluar/cuaca.json
